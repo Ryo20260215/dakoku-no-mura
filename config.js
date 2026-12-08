@@ -15,7 +15,7 @@ window.APP_CONFIG = {
   STATE_URL: "state.json",
   SUPABASE_URL: "https://eijhkmtamggpspnqhdqk.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_FvBFhd5v7MsA5s4L4fqG1Q_Xw_2Bu06",
-  APP_URL: "",
+  APP_URL: "https://ryo20260215.github.io/dakoku-no-mura/",
   // Clé publique VAPID du rappel du soir (notifications push) —
   // la clé privée ne quitte jamais le serveur d'envoi.
   VAPID_PUBLIC_KEY: ""
