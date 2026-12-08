@@ -7345,7 +7345,11 @@ const JALON_CONDITIONS = {
   mystherbe: { j1: null,                                           j2: { type: "pierre",        label: "リーフのいし、またはたいようのいし" } },
   stari:     { j1: { type: "pierre", label: "みずのいし" },         j2: null },
   tarsal:    { j1: null,                                           j2: { type: "embranchement", label: "最終進化での選択" } },
-  leveinard: { j1: { type: "bonheur", label: "なつき度" },          j2: null }
+  leveinard: { j1: { type: "bonheur", label: "なつき度" },          j2: null },
+  magicarpe: { j1: null,                                           j2: null },
+  granivol:  { j1: null,                                           j2: null },
+  abra:      { j1: null,                                           j2: { type: "echange",       label: "パートナーの儀式" } },
+  meditikka: { j1: null,                                           j2: null }
 };
 function parcoursOf(r) {
   const p = (r && r.parcours) || {};
