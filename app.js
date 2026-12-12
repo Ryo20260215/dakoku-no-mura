@@ -1027,7 +1027,18 @@ async function loadMJFromSupabase() {
     // ÉCRAN DE PREMIÈRE INSTALLATION : game_state.data.installStatus
     // publié par le MJ/guetteur (voir le module INSTALL plus bas).
     installStatus: (core.installStatus && typeof core.installStatus === "object" && !Array.isArray(core.installStatus)) ? core.installStatus : null,
-    pendingReserveChoice: normPendingReserveChoice(core.pendingReserveChoice, clean(residents))
+    pendingReserveChoice: normPendingReserveChoice(core.pendingReserveChoice, clean(residents)),
+    // ボタンによる進化（プレイヤーの要望、2026-12-08）：
+    // game_state.data.evolutionPrep = { [residentId]: パッケージ } は
+    // MJが上流で書くもの。住民が節目の準備ができた時点（または
+    // 種の条件だけが残っていて、クエストが残りを担う時点）で用意する：
+    // 新しい種と図鑑番号、2つ目のスキル、新しい公開性格、進化シーン
+    // 一式、あらかじめ引いておいた関係の低下。
+    // 節目の条件がアプリ側ですべて緑になり、かつパッケージが
+    // 存在するとき、カードにボタンが出て、タップで進化が
+    // その場で適用される（applyEvolution を参照）。
+    // 無い、または不正な場合は null、ボタンは出ない（従来の挙動）。
+    evolutionPrep: (core.evolutionPrep && typeof core.evolutionPrep === "object" && !Array.isArray(core.evolutionPrep)) ? core.evolutionPrep : null
   };
 }
 /* ── Mention de synchro (correctif validé par le joueur, 2026-12-01) ──
@@ -1761,6 +1772,18 @@ function renderAparteAlert() {
 function markMissionClaimed(mid) {
   if (!Array.isArray(P.claimedMissions)) P.claimedMissions = [];
   if (!P.claimedMissions.includes(mid)) P.claimedMissions.push(mid);
+  /* 進化クエストからの帰還（プレイヤーの要望、2026-12-08）：
+     進化クエストの報酬を受け取ると、対象のポケモンは進化して
+     帰ってくる ― MJが用意した進化がその場で適用され、シーンも
+     再生される（applyEvolution）。受け取りの経路はすべてここを
+     通る。失敗した場合は、カードのボタンとMJが引き継ぐ。 */
+  const m = MJ && (MJ.missions || []).find(x => x.id === mid);
+  if (m && m.evolutionQuest && m.questFor) {
+    const qr = residentById(m.questFor);
+    if (qr && evolutionPrepFor(qr, jalonDone(qr, 1) ? 2 : 1)) {
+      setTimeout(() => { applyEvolution(m.questFor, { viaQuest: true }); }, 350);
+    }
+  }
 }
 /* Récompenses MIXTES うわさ + きのみ (décision du joueur, 2026-12-02) :
    une mission peut porter rewardきのみ (optionnel, défaut 0) en plus
@@ -7341,15 +7364,16 @@ if (bpr) bpr.addEventListener("click", () => { showScreen("village"); switchVTab
    Jalon 1 : Missions /5 + Résidence /7 jours + condition d'espèce.
    Jalon 2 : Missions /13 (5+8) + Résidence /21 jours (7+14) + idem. */
 const JALON_CONDITIONS = {
-  machoc:    { j1: null,                                           j2: { type: "echange",       label: "パートナーの儀式" } },
-  mystherbe: { j1: null,                                           j2: { type: "pierre",        label: "リーフのいし、またはたいようのいし" } },
-  stari:     { j1: { type: "pierre", label: "みずのいし" },         j2: null },
-  tarsal:    { j1: null,                                           j2: { type: "embranchement", label: "最終進化での選択" } },
-  leveinard: { j1: { type: "bonheur", label: "なつき度" },          j2: null },
+  /* 住民を作るたびにMJが埋める（進化修正、2026-12-08）：
+     住民ごとに1エントリ。キーはその住民の id、j1/j2 は節目の
+     種の条件（無ければ null）。住民のエントリが無ければ、その
+     チェックリストには「種類による」と出て、進化ボタンは
+     決して出ない。現在の実住民の条件は保持する。 */
   magicarpe: { j1: null,                                           j2: null },
   granivol:  { j1: null,                                           j2: null },
   abra:      { j1: null,                                           j2: { type: "echange",       label: "パートナーの儀式" } },
-  meditikka: { j1: null,                                           j2: null }
+  meditikka: { j1: null,                                           j2: null },
+  feuforeve: { j1: { type: "pierre", label: "やみのいし" },         j2: null }
 };
 function parcoursOf(r) {
   const p = (r && r.parcours) || {};
@@ -7442,15 +7466,131 @@ function jalonChecklistHTML(r) {
     else { condOk = false; condLine = `<p class="jalon-line">… 不足：${cond.label}</p>`; }
   }
   const ready = mOk && rOk && condOk;
+  /* 進化ボタン（プレイヤーの要望、2026-12-08）：条件がすべて
+     緑＋この節目用のMJ準備パッケージがある → ボタンが
+     「準備完了！」の行に代わる：1タップでその場で進化が
+     適用される（applyEvolution）。条件が緑でもパッケージが
+     無ければ、MJがまだ準備中（性格、シーンなど）― その旨を
+     行で知らせるだけで、期限は約束しない。 */
+  const prep = ready ? evolutionPrepFor(r, step2 ? 2 : 1) : null;
+  let readyHTML = "";
+  if (ready && prep) {
+    readyHTML = `<button type="button" class="jalon-evolve-btn" data-evolve="${r.id}">${prep.consecration ? "✨ 叙任を祝う" : `✨ ${prep.newSpecies || "新しい姿"}に進化する！`}</button>`;
+  } else if (ready) {
+    readyHTML = `<p class="jalon-ready">✨ 準備完了！オクバが式の準備をしている…すべてが整い次第、ここに進化ボタンが出る。</p>`;
+  }
   return `<div class="jalon-box">
     <p class="jalon-title">${icon("clipboard")} ${jalonTexte || (step2 ? "節目2 ― 頂点" : "節目1 ― マスター")}</p>
     <p class="jalon-line ${lvl >= 3 ? "ok" : ""}">${lvl >= 3 ? "✓" : "…"} スキル：Lv.${lvl}</p>
     <p class="jalon-line ${mOk ? "ok" : ""}">${mOk ? "✓" : "…"} ${xpLine}</p>
     <p class="jalon-line ${rOk ? "ok" : ""}">${rOk ? "✓" : "…"} 滞在：${res === null ? "—" : res}/${rTarget}日</p>
     ${condLine}
-    ${ready ? `<p class="jalon-ready">✨ 準備完了！節目は集会所でサプライズとして訪れる。</p>` : ""}
+    ${readyHTML}
   </div>`;
 }
+
+/* ── ボタン／クエスト帰還による進化（プレイヤーの要望、
+   2026-12-08） ─────────────────────────────────────────────
+   MJは各進化を上流で game_state.data.evolutionPrep に用意する
+   （loadMJFromSupabase を参照）：住民が節目の準備ができた時点
+   ― または種の条件だけが残っていて、その場合は進化クエストが
+   同じタイミングで公開される ― で、パッケージ一式が待つ：
+   新しい種と図鑑番号、2つ目のスキル（節目1）または専門性
+   （節目2）、新しい公開性格、次の節目の文章、書かれた進化
+   シーン、あらかじめ引いた関係の低下（あとからMJが
+   「evolution_appliquee」という入力を受けて適用する）。
+   なりうる姿の歩行シートは、ずっと前にサイト側へ接続済み
+   （HGSS第1〜3世代のパークが公開済み）なので、進化した瞬間に
+   すべて表示される。
+   発動のしかた：
+   - クエスト無し：条件がすべて緑になると、カード（名簿と
+     モーダル、jalonChecklistHTML 経由）にボタンが出る；
+   - クエスト有り：ポケモンはクエストから進化して帰ってくる ―
+     進化クエストの報酬の受け取りが、その場で進化を適用し
+     （markMissionClaimed を参照）、シーンが再生される；
+     自動適用が失敗した場合の保険として、カードのボタンが
+     残る（MJも拾う）。 */
+function evolutionPrepFor(r, jalon) {
+  if (!r || !MJ || !MJ.evolutionPrep) return null;
+  const prep = MJ.evolutionPrep[r.id];
+  if (!prep || typeof prep !== "object" || prep.jalon !== jalon) return null;
+  if (!prep.consecration && !(prep.newDex >= 1 && prep.newSpecies)) return null;
+  return prep;
+}
+let evolutionApplying = false;
+async function applyEvolution(rid, opts = {}) {
+  if (evolutionApplying) return false;
+  const r = residentById(rid);
+  if (!r) return false;
+  const jalon = jalonDone(r, 1) ? 2 : 1;
+  const prep = evolutionPrepFor(r, jalon);
+  if (!prep) return false;
+  if (!SB_ON) { toast("📴 オフラインでは進化できない ― 再接続してからもう一度試してほしい。"); return false; }
+  evolutionApplying = true;
+  try {
+    // データベースから取り直した新鮮なカード（表示順の _ord は
+    // メモリ上の状態には無いので、そのまま保持しなければならない）。
+    const rows = await (await sbFetch(`residents?id=eq.${encodeURIComponent(rid)}&select=data`)).json();
+    if (!rows.length || !rows[0].data) throw new Error("カードが見つからない");
+    const d = Object.assign({}, rows[0].data);
+    const parc = Object.assign({}, d.parcours || {});
+    if (jalon === 1) { d.jalon1 = true; d.jalon1At = todayStr(); parc.xpJalon1 = parc.xp || 0; }
+    if (jalon === 2) { d.jalon2 = true; d.jalon2At = todayStr(); }
+    if (!prep.consecration) {
+      d.dex = prep.newDex; d.species = prep.newSpecies; d.name = prep.newSpecies;
+    }
+    if (prep.skill2) d.skill2 = prep.skill2;
+    if (prep.expertiseSkill) d.expertise = prep.expertiseSkill;
+    if (typeof prep.caracterePublic === "string" && prep.caracterePublic) d.caracterePublic = prep.caracterePublic;
+    if (typeof prep.evoApartesBase === "number") d.evoApartesBase = prep.evoApartesBase;
+    if (typeof prep.nextJalonTexte === "string" && prep.nextJalonTexte) d.jalonTexte = prep.nextJalonTexte;
+    d.parcours = parc;
+    await sbFetch(`residents?id=eq.${encodeURIComponent(rid)}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ data: d })
+    });
+    // メモリ上の状態を、書いたカードにそろえる（_ord 無し。
+    // MJ.residents の他の場所と同じ）。
+    const local = Object.assign({}, d); delete local._ord;
+    const ix = MJ.residents.findIndex(x => x.id === rid);
+    if (ix >= 0) MJ.residents[ix] = local; else MJ.residents.push(local);
+    // 図鑑：新しい姿は進化した時点で「出会った」ことになる。
+    if (!prep.consecration && prep.newDex && !P.pokedexSeen.includes(prep.newDex)) P.pokedexSeen.push(prep.newDex);
+    // 進化シーン（パッケージの中にMJが書いたもの）：自由シーンに
+    // 置き、すでに開いているシーンが無ければその場で再生し、
+    // あればホームで待つ。
+    let sceneId = null;
+    if (prep.scene && prep.scene.id && Array.isArray((prep.scene.script || {}).lines)) {
+      if (!(P.readyScenes || []).some(s => s && s.id === prep.scene.id)) {
+        P.readyScenes.push({
+          id: prep.scene.id, title: prep.scene.title || "進化",
+          kindLabel: prep.scene.kindLabel || "進化",
+          script: prep.scene.script, readyAt: new Date().toISOString(), watched: false
+        });
+      }
+      sceneId = prep.scene.id;
+    }
+    save();
+    logInput("evolution_appliquee", { residentId: rid, jalon, newDex: prep.consecration ? r.dex : prep.newDex, viaQuest: !!opts.viaQuest });
+    toast(prep.consecration
+      ? `✨ ${local.name}が叙任を受けた！`
+      : `✨ ${r.name}は${prep.newSpecies}に進化した！`, 5200);
+    renderVillagePanels();
+    if (sceneId && !(typeof sceneOverlayOpen === "function" && sceneOverlayOpen())) playScene(sceneId);
+    return true;
+  } catch (e) {
+    toast("⚠️ 進化を適用できなかった ― オクバがもう一度試す。（ボタンはそのまま残っている。）");
+    return false;
+  } finally { evolutionApplying = false; }
+}
+/* カードのボタン：委譲は一つだけ（カードは名簿とモーダルの
+   openFiche の両方にあり、HTMLは共通）。 */
+document.addEventListener("click", e => {
+  const btn = e.target && e.target.closest ? e.target.closest("[data-evolve]") : null;
+  if (!btn) return;
+  applyEvolution(btn.getAttribute("data-evolve"), { playScene: true });
+});
 
 function renderVillagePanels() { refreshBuildingStates(); renderRegistre(); updateAttentionArrow(); }
 function renderRegistre() {
