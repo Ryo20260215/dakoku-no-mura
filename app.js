@@ -10367,6 +10367,15 @@ function bcCurrentSetComplete() {
   const cards = bcSetCards(set);
   return cards.length > 0 && cards.every(c => owned.has(c.id));
 }
+/* La boutique ne promet la mission d'ouverture que si le MJ l'a
+   réellement publiée sous son id exact. Un catalogue suivant prêt
+   (ou encore en préparation) ne suffit pas à annoncer une mission
+   absente du tableau. */
+function bcNextSetOpeningMission(set) {
+  const n = Number(set);
+  if (set === null || set === undefined || set === "" || !Number.isFinite(n) || n < 1 || !MJ || !Array.isArray(MJ.missions)) return null;
+  return MJ.missions.find(m => m && String(m.id) === `ouverture-set-${n + 1}`) || null;
+}
 /* Set affiché au classeur : le set en cours, sinon le dernier set. */
 function bcDisplaySet() {
   const cur = bcCurrentSet();
@@ -10586,7 +10595,7 @@ function renderBoosters() {
       ${BC_PACK_ORDER.map(catId => {
         const remain = bcRemainingIn(catId);
         let btn, note;
-        if (complete) { btn = `<button class="buy-btn bst-buy" data-booster="${catId}" disabled>コンプリート！ 🎉</button>`; note = "コンプリート！ 次のセットを開くミッションが集会所で待ってるよ。"; }
+        if (complete) { btn = `<button class="buy-btn bst-buy" data-booster="${catId}" disabled>コンプリート！ 🎉</button>`; note = bcNextSetOpeningMission(set) ? "コンプリート！ 次のセットを開くミッションが集会所で待ってるよ。" : "コレクション完了！次のセットは準備中です。準備ができ次第、開始ミッションが表示されます。"; }
         else if ((P.freeBoosters || 0) > 0) { btn = `<button class="buy-btn bst-buy" data-booster="${catId}">開ける — 🎁 無料</button>`; note = catId === "mixte" ? "各カテゴリーから少なくとも1枚。" : `このカテゴリーは あと${remain}枚でコンプリート。`; }
         else if ((P.baies || 0) < BOOSTER_PRICE) { btn = `<button class="buy-btn bst-buy" data-booster="${catId}" disabled>きのみが ${BOOSTER_PRICE - (P.baies || 0)}個 足りない</button>`; note = catId === "mixte" ? "各カテゴリーから少なくとも1枚。" : `このカテゴリーは あと${remain}枚でコンプリート。`; }
         else { btn = `<button class="buy-btn bst-buy" data-booster="${catId}">開ける — きのみ ${BOOSTER_PRICE}個</button>`; note = catId === "mixte" ? "各カテゴリーから少なくとも1枚。" : (remain > 0 ? `このカテゴリーは あと${remain}枚でコンプリート。` : "このカテゴリーはコンプリート済み：このパックは他のカテゴリーから出るよ。"); }
@@ -10606,7 +10615,7 @@ function buyBooster(catId) {
   // un achat (un double-tap ne débite jamais deux fois).
   if (boosterBusy || Date.now() - boosterLastBuyAt < 800) return;
   if (!cardCatalogue()) { toast("🃏 パックはもうすぐ — セットを準備中だよ。"); return; }
-  if (bcCurrentSet() === null || bcCurrentSetComplete()) { toast("🎉 セット完了！ このセットのカードは全部そろった — 次のセットは集会所の大きなミッションで開くよ。"); renderBoosters(); return; }
+  if (bcCurrentSet() === null || bcCurrentSetComplete()) { toast(bcNextSetOpeningMission(bcCurrentSet()) ? "🎉 セット完了！ このセットのカードは全部そろった — 次のセットは集会所の大きなミッションで開くよ。" : "🎉 コレクション完了！次のセットは準備中です。準備ができ次第、開始ミッションが表示されます。"); renderBoosters(); return; }
   // Crédit « booster offert » (trophée) : consommé EN PRIORITÉ — prix 0 Baie tant qu'il en reste.
   const useFreeBooster = (typeof P.freeBoosters === "number" ? P.freeBoosters : 0) > 0;
   if (!useFreeBooster && (P.baies || 0) < BOOSTER_PRICE) { toast(`🫐 パックを開けるには きのみが あと${BOOSTER_PRICE - (P.baies || 0)}個 — フランス語の勉強とミッションで貯まるよ。`); return; }
