@@ -439,6 +439,7 @@ async function syncPlayerFromMJ() {
     const prevSolEfforts = (P && P.solEfforts && typeof P.solEfforts === "object" && !Array.isArray(P.solEfforts)) ? P.solEfforts : { date: null, list: [] };
     const prevNormalContacts = (P && P.normalContacts && typeof P.normalContacts === "object" && !Array.isArray(P.normalContacts)) ? P.normalContacts : { date: null, count: 0 };
     const prevEnergie = (P && P.energie && typeof P.energie === "object" && !Array.isArray(P.energie)) ? P.energie : { date: null, niveau: null };
+    const prevPokedexSeen = Array.isArray(P && P.pokedexSeen) ? P.pokedexSeen : [];
     P = remote;
     if (!P.stamps) P.stamps = {};
     if (typeof P.mjRevision !== "number") P.mjRevision = remoteRev;
@@ -512,6 +513,11 @@ async function syncPlayerFromMJ() {
     if (!Array.isArray(P.gallery)) P.gallery = [];
     if (!Array.isArray(P.galleryDeleted)) P.galleryDeleted = [];
     if (!Array.isArray(P.pokedexSeen)) P.pokedexSeen = [];
+    /* 図鑑の永続アンロック（2026-12-15）：pokedexSeen は
+       append-only。状態の採用で古いスナップショットが来ても、
+       ローカルと遠隔の和集合を取り、一度出会った種を決して
+       グレーに戻さない。 */
+    P.pokedexSeen = [...new Set([...P.pokedexSeen, ...prevPokedexSeen].map(Number).filter(n => Number.isInteger(n) && n >= 1))];
     if (!("gymCountdownStart" in P)) P.gymCountdownStart = null;
     if (!("lastGymDate" in P)) P.lastGymDate = null;
     if (!("dayResultsSeen" in P)) P.dayResultsSeen = null;
@@ -7536,7 +7542,12 @@ async function applyEvolution(rid, opts = {}) {
     const parc = Object.assign({}, d.parcours || {});
     if (jalon === 1) { d.jalon1 = true; d.jalon1At = todayStr(); parc.xpJalon1 = parc.xp || 0; }
     if (jalon === 2) { d.jalon2 = true; d.jalon2At = todayStr(); }
+    const oldDex = Number(d.dex) || null;
     if (!prep.consecration) {
+      // 図鑑の永続アンロック：フィッシュが種族を変える前に旧 dex を
+      // pokedexSeen へ残す（append-only。進化前の姿をグレーに戻さない）。
+      if (!Array.isArray(P.pokedexSeen)) P.pokedexSeen = [];
+      if (oldDex && !P.pokedexSeen.includes(oldDex)) P.pokedexSeen.push(oldDex);
       d.dex = prep.newDex; d.species = prep.newSpecies; d.name = prep.newSpecies;
     }
     if (prep.skill2) d.skill2 = prep.skill2;
@@ -7572,7 +7583,7 @@ async function applyEvolution(rid, opts = {}) {
       sceneId = prep.scene.id;
     }
     save();
-    logInput("evolution_appliquee", { residentId: rid, jalon, newDex: prep.consecration ? r.dex : prep.newDex, viaQuest: !!opts.viaQuest });
+    logInput("evolution_appliquee", { residentId: rid, jalon, oldDex, newDex: prep.consecration ? r.dex : prep.newDex, viaQuest: !!opts.viaQuest });
     toast(prep.consecration
       ? `✨ ${local.name}が叙任を受けた！`
       : `✨ ${r.name}は${prep.newSpecies}に進化した！`, 5200);
